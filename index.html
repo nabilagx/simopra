@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIMORPA - Monitoring Ruang Rawat</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    
+    <style>
+        /* Custom Tailwind Configuration */
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary-blue': '#0e7490', /* cyan-700 */
+                        'light-blue-bg': '#ecfeff', /* cyan-50 */
+                        'clinical-bg': '#f0fdfa', /* teal-50 */
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+
+        /* Mobile Sidebar Transition */
+        #main-content {
+            transition: margin-left 0.3s ease-in-out;
+        }
+
+        /* Critical Alert Animation (Kedap-kedip Merah) */
+        @keyframes flash-red {
+            0%, 100% { background-color: #f87171; color: white; } /* red-400 */
+            50% { background-color: #ef4444; color: white; } /* red-500 */
+        }
+        .flashing {
+            animation: flash-red 0.8s infinite alternate;
+        }
+        
+        /* Text styling inside flashing element */
+        .flashing h3, .flashing p, .flashing span {
+            color: white !important;
+        }
+        .flashing svg {
+            color: white !important; 
+        }
+
+        /* Scrollbar Styling - Biar tipis dan rapi */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px; /* Lebar scrollbar */
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9; 
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1; /* Warna scrollbar */
+            border-radius: 20px;
+            border: 2px solid #f1f5f9; /* Padding ilusi */
+        }
+        
+        @media (max-width: 1023px) {
+            #sidebar {
+                height: 100vh;
+                width: 75%;
+                max-width: 300px;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans antialiased text-slate-800 overflow-x-hidden">
+
+    <!-- Mobile Menu Button -->
+    <button id="menu-button" class="fixed top-4 left-4 z-50 lg:hidden p-3 rounded-xl bg-primary-blue shadow-lg text-white hover:shadow-2xl transition duration-150">
+        <i data-lucide="menu" class="w-6 h-6"></i>
+    </button>
+    
+    <!-- Mobile Backdrop -->
+    <div id="sidebar-backdrop" class="fixed inset-0 z-30 bg-slate-900/50 opacity-0 pointer-events-none transition-opacity duration-300 lg:hidden"></div>
+
+    <!-- App Container -->
+    <div id="app-container" class="flex min-h-screen">
+
+        <!-- Sidebar -->
+        <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 shadow-xl transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out flex flex-col">
+            
+            <!-- Logo -->
+            <div class="p-6 border-b border-slate-100 flex flex-col bg-primary-blue rounded-tr-xl">
+                <div class="flex items-center text-cyan-800 mb-1">
+                    <i data-lucide="building-2" class="w-8 h-8 mr-2"></i>
+                    <h1 class="text-2xl font-extrabold tracking-wider">SIMORPA</h1>
+                </div>
+                <p class="text-cyan-500 text-xs font-medium">Room Environment & Emergency Monitor</p>
+            </div>
+
+            <!-- Navigation -->
+            <nav class="p-4 space-y-2 border-b border-slate-100">
+                <a href="#" class="flex items-center p-3 text-sm font-medium text-cyan-800 bg-cyan-50 rounded-lg hover:bg-cyan-100 transition duration-150">
+                    <i data-lucide="layout-grid" class="w-5 h-5 mr-3"></i> Dashboard Ruangan
+                </a>
+                <a href="#" class="flex items-center p-3 text-sm font-medium text-slate-600 rounded-lg hover:bg-slate-50 transition duration-150">
+                    <i data-lucide="history" class="w-5 h-5 mr-3"></i> Riwayat Insiden
+                </a>
+            </nav>
+
+            <!-- Room List -->
+            <div class="p-4 flex-grow overflow-y-auto custom-scrollbar">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Daftar Ruangan Aktif</h2>
+                <div id="room-list" class="space-y-3">
+                    <!-- Room Items injected by JS -->
+                </div>
+            </div>
+            
+        </aside>
+
+        <!-- Main Content -->
+        <main id="main-content" class="flex-1 p-4 lg:p-8 ml-0 lg:ml-64 transition-all duration-300 ease-in-out pt-20 lg:pt-8">
+            
+            <!-- Header -->
+            <header class="mb-8 p-6 bg-white rounded-xl shadow-sm border-l-4 border-primary-blue flex justify-between items-center">
+                <div>
+                    <h1 class="text-2xl lg:text-3xl font-bold text-slate-800">Monitoring Lingkungan</h1>
+                    <p class="text-slate-500 mt-1">Status real-time suhu, kelembapan, dan kedaruratan per ruangan.</p>
+                </div>
+                <div class="hidden sm:block text-right">
+                    <p class="text-sm text-slate-400">Waktu Server</p>
+                    <p id="server-time" class="text-lg font-mono font-semibold text-primary-blue">--:--:--</p>
+                </div>
+            </header>
+
+            <!-- Grid Layout -->
+            <div class="grid grid-cols-12 gap-6 mb-8">
+
+                <!-- 1. Data Cards (Left Side) -->
+                <!-- PERUBAHAN: Container ini sekarang punya height yg match sama log panel -->
+                <div class="col-span-12 lg:col-span-8 grid grid-cols-1 sm:grid-cols-3 gap-6 h-full">
+
+                    <!-- Suhu Ruangan Card -->
+                    <!-- PERUBAHAN: Ditambah class h-[260px] flex flex-col justify-center -->
+                    <div id="card-temp" class="rounded-xl shadow-sm border border-slate-100 p-6 bg-white relative overflow-hidden group hover:shadow-md transition h-[260px] flex flex-col justify-center">
+                        <div class="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition">
+                            <i data-lucide="thermometer" class="w-16 h-16 text-primary-blue"></i>
+                        </div>
+                        <div class="flex items-center mb-4">
+                            <div class="p-2 bg-blue-50 rounded-lg mr-3">
+                                <i data-lucide="thermometer" class="w-6 h-6 text-blue-600"></i>
+                            </div>
+                            <h3 class="text-sm font-bold text-slate-500 uppercase">Suhu Ruangan</h3>
+                        </div>
+                        <p class="text-4xl font-extrabold text-slate-800 mb-1">
+                            <span id="temp-value">--</span>
+                            <span class="text-xl text-slate-400 font-medium">°C</span>
+                        </p>
+                        <p class="text-xs text-slate-400">Range ideal: 22°C - 26°C</p>
+                    </div>
+
+                    <!-- Kelembapan Card -->
+                    <!-- PERUBAHAN: Ditambah class h-[260px] flex flex-col justify-center -->
+                    <div id="card-humidity" class="rounded-xl shadow-sm border border-slate-100 p-6 bg-white relative overflow-hidden group hover:shadow-md transition h-[260px] flex flex-col justify-center">
+                        <div class="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition">
+                            <i data-lucide="droplets" class="w-16 h-16 text-cyan-500"></i>
+                        </div>
+                        <div class="flex items-center mb-4">
+                            <div class="p-2 bg-cyan-50 rounded-lg mr-3">
+                                <i data-lucide="droplets" class="w-6 h-6 text-cyan-600"></i>
+                            </div>
+                            <h3 class="text-sm font-bold text-slate-500 uppercase">Kelembapan</h3>
+                        </div>
+                        <p class="text-4xl font-extrabold text-slate-800 mb-1">
+                            <span id="humidity-value">--</span>
+                            <span class="text-xl text-slate-400 font-medium">%</span>
+                        </p>
+                        <p class="text-xs text-slate-400">Relative Humidity (RH)</p>
+                    </div>
+
+                    <!-- Status Darurat Card -->
+                    <!-- PERUBAHAN: Ditambah class h-[260px] flex flex-col justify-center -->
+                    <div id="card-emergency" class="rounded-xl shadow-sm border border-slate-100 p-6 bg-white transition duration-300 flex flex-col justify-center h-[260px]">
+                        <div class="flex items-center mb-2">
+                            <div class="p-2 bg-slate-100 rounded-lg mr-3 icon-container">
+                                <i data-lucide="bell-ring" class="w-6 h-6 text-slate-600"></i>
+                            </div>
+                            <h3 class="text-sm font-bold text-slate-500 uppercase">Tombol Darurat</h3>
+                        </div>
+                        <div class="text-center py-2">
+                            <p id="emergency-text" class="text-3xl font-black text-green-600 tracking-widest">AMAN</p>
+                        </div>
+                        <p id="emergency-sub" class="text-xs text-center text-slate-400 mt-2">Sistem Standby</p>
+                    </div>
+
+                </div>
+
+                <!-- 2. Log Activity Panel (Right Side) -->
+                <!-- PERUBAHAN PENTING: Class h-[260px] dipasang disini agar tingginya FIX -->
+                <div class="col-span-12 lg:col-span-4 h-[260px] rounded-xl shadow-sm border border-slate-200 bg-white flex flex-col">
+                    <div class="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 rounded-t-xl shrink-0">
+                        <h2 class="font-bold text-slate-700 flex items-center text-sm">
+                            <i data-lucide="clipboard-list" class="w-4 h-4 mr-2"></i> Log Aktivitas Darurat
+                        </h2>
+                        <span class="text-[10px] px-2 py-0.5 bg-white border rounded text-slate-500">Live</span>
+                    </div>
+                    
+                    <!-- PERUBAHAN PENTING: overflow-y-auto dan custom-scrollbar diaktifkan disini -->
+                    <div id="log-feed" class="p-0 overflow-y-auto custom-scrollbar flex-grow bg-white">
+                        <!-- Log items injected here -->
+                        <div class="p-4 text-center text-gray-400 text-sm italic">Belum ada aktivitas darurat.</div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- 3. Graph Container -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                <div class="flex justify-between items-center mb-6">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800">Grafik Suhu 24 Jam</h2>
+                        <p class="text-sm text-slate-500">Pemantauan stabilitas suhu ruangan terpilih.</p>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="w-3 h-3 rounded-full bg-primary-blue"></span>
+                        <span class="text-xs text-slate-600">Suhu (°C)</span>
+                    </div>
+                </div>
+                <div class="relative w-full h-72">
+                    <canvas id="room-chart"></canvas>
+                </div>
+            </div>
+
+        </main>
+
+    </div>
+
+    <script>
+        // --- CONFIG & GLOBAL VARS ---
+        lucide.createIcons();
+
+        const roomElements = {
+            temp: document.getElementById('temp-value'),
+            humid: document.getElementById('humidity-value'),
+            emergencyCard: document.getElementById('card-emergency'),
+            emergencyText: document.getElementById('emergency-text'),
+            emergencySub: document.getElementById('emergency-sub'),
+            emergencyIconContainer: document.querySelector('#card-emergency .icon-container')
+        };
+
+        const logFeed = document.getElementById('log-feed');
+        const roomListContainer = document.getElementById('room-list');
+        const serverTimeDisplay = document.getElementById('server-time');
+        let roomChart; 
+
+        // Data Ruangan (Dummy)
+        const ROOM_DATA = [
+            { id: 'R-101', name: 'Ruang VIP A', temp: 24.5, humidity: 55, emergency: false, history: [] },
+            { id: 'R-102', name: 'Ruang Melati 1', temp: 23.0, humidity: 60, emergency: false, history: [] },
+            { id: 'R-103', name: 'Ruang Melati 2', temp: 25.2, humidity: 50, emergency: true, history: [] }, // Start with emergency for demo
+            { id: 'R-104', name: 'ICU Isolasi', temp: 22.0, humidity: 45, emergency: false, history: [] },
+            { id: 'R-105', name: 'Kamar Bedah 1', temp: 20.5, humidity: 40, emergency: false, history: [] },
+        ];
+        
+        let currentRoomId = 'R-101';
+
+        // --- CHART FUNCTIONS ---
+        function initChart(history) {
+            if (typeof Chart === 'undefined') return; 
+            const ctx = document.getElementById('room-chart').getContext('2d');
+            
+            const labels = history.map(h => h.time);
+            const tempData = history.map(h => h.temp);
+
+            if (roomChart) roomChart.destroy();
+
+            roomChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Suhu (°C)',
+                        data: tempData,
+                        borderColor: '#0e7490', // primary-blue
+                        backgroundColor: (context) => {
+                            const ctx = context.chart.ctx;
+                            const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+                            gradient.addColorStop(0, 'rgba(14, 116, 144, 0.2)');
+                            gradient.addColorStop(1, 'rgba(14, 116, 144, 0)');
+                            return gradient;
+                        },
+                        tension: 0.4,
+                        borderWidth: 2,
+                        pointRadius: 0, 
+                        pointHoverRadius: 6,
+                        fill: true,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: 'rgba(255, 255, 255, 0.9)',
+                            titleColor: '#1e293b',
+                            bodyColor: '#0e7490',
+                            borderColor: '#e2e8f0',
+                            borderWidth: 1,
+                            padding: 10,
+                            displayColors: false,
+                            callbacks: {
+                                label: function(context) {
+                                    return context.parsed.y + ' °C';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            min: 18, 
+                            max: 32,
+                            grid: { color: '#f1f5f9' },
+                            ticks: { stepSize: 2 }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { maxTicksLimit: 8, maxRotation: 0 }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateChartData(history) {
+            if (roomChart) {
+                roomChart.data.labels = history.map(h => h.time);
+                roomChart.data.datasets[0].data = history.map(h => h.temp);
+                roomChart.update('none'); 
+            }
+        }
+
+        // --- UI LOGIC ---
+
+        function renderRoomList() {
+            roomListContainer.innerHTML = '';
+            ROOM_DATA.forEach(room => {
+                const isActive = room.id === currentRoomId;
+                
+                // Styling Logic
+                let statusBadge = '';
+                let borderClass = isActive ? 'border-primary-blue bg-cyan-50' : 'border-transparent bg-slate-50 hover:bg-slate-100';
+                let textClass = isActive ? 'text-primary-blue font-bold' : 'text-slate-600';
+
+                if (room.emergency) {
+                    statusBadge = `<div class="absolute right-2 top-2 flex h-3 w-3">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+                    </div>`;
+                    if(!isActive) borderClass = "border-red-200 bg-red-50"; 
+                }
+
+                const itemHtml = `
+                    <div onclick="selectRoom('${room.id}')" 
+                         class="relative cursor-pointer p-4 rounded-xl border-l-4 transition-all duration-200 ${borderClass} shadow-sm group">
+                        ${statusBadge}
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="text-xs font-mono text-slate-400 group-hover:text-slate-500">${room.id}</span>
+                            ${room.emergency ? '<i data-lucide="bell" class="w-3 h-3 text-red-500 fill-red-500"></i>' : ''}
+                        </div>
+                        <h3 class="text-sm ${textClass}">${room.name}</h3>
+                        <div class="mt-2 flex items-center space-x-3 text-xs text-slate-500">
+                            <span class="flex items-center"><i data-lucide="thermometer" class="w-3 h-3 mr-1"></i>${room.temp}°C</span>
+                            <span class="flex items-center"><i data-lucide="droplets" class="w-3 h-3 mr-1"></i>${room.humidity}%</span>
+                        </div>
+                    </div>
+                `;
+                roomListContainer.insertAdjacentHTML('beforeend', itemHtml);
+            });
+            lucide.createIcons();
+        }
+
+        function selectRoom(id) {
+            currentRoomId = id;
+            const room = ROOM_DATA.find(r => r.id === id);
+            
+            updateDashboard(room);
+            updateChartData(room.history);
+            renderRoomList();
+
+            if (window.innerWidth < 1024) toggleSidebar();
+        }
+
+        function updateDashboard(room) {
+            roomElements.temp.textContent = room.temp.toFixed(1);
+            roomElements.humid.textContent = room.humidity;
+
+            const card = roomElements.emergencyCard;
+            const text = roomElements.emergencyText;
+            const sub = roomElements.emergencySub;
+            const iconBox = roomElements.emergencyIconContainer;
+            
+            card.classList.remove('flashing', 'border-red-500', 'border-4');
+            iconBox.classList.remove('bg-slate-100', 'bg-white/20');
+
+            if (room.emergency) {
+                card.classList.add('flashing', 'border-red-500', 'border-4');
+                text.textContent = "DARURAT!";
+                sub.textContent = "Bantuan Diperlukan Segera";
+                text.classList.remove('text-green-600');
+                text.classList.add('text-white'); 
+                iconBox.classList.add('bg-white/20');
+            } else {
+                text.textContent = "AMAN";
+                sub.textContent = "Sistem Standby";
+                text.classList.remove('text-white');
+                text.classList.add('text-green-600');
+                iconBox.classList.add('bg-slate-100');
+            }
+        }
+
+        function addLogEntry(roomId, type) {
+            const time = new Date().toLocaleTimeString('id-ID');
+            const isUrgent = type.includes('Ditekan');
+            const icon = isUrgent ? 'bell-ring' : 'check-circle';
+
+            const logHtml = `
+                <div class="flex items-start p-3 border-b border-slate-50 hover:bg-slate-50 transition animate-fade-in">
+                    <div class="p-2 rounded-full ${isUrgent ? 'bg-red-100' : 'bg-green-100'} mr-3 mt-1 shrink-0">
+                        <i data-lucide="${icon}" class="w-4 h-4 ${isUrgent ? 'text-red-600' : 'text-green-600'}"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm font-bold text-slate-700">Ruangan ${roomId}</p>
+                        <p class="text-xs text-slate-500 mb-1">${type}</p>
+                        <p class="text-[10px] font-mono text-slate-400">${time}</p>
+                    </div>
+                </div>
+            `;
+            
+            if(logFeed.innerText.includes('Belum ada aktivitas')) logFeed.innerHTML = '';
+            
+            // Insert at the top
+            logFeed.insertAdjacentHTML('afterbegin', logHtml);
+            lucide.createIcons();
+        }
+
+        // --- SIMULATION LOGIC ---
+
+        function fluctuate(current, min, max, volatility) {
+            let change = (Math.random() - 0.5) * volatility;
+            let newVal = current + change;
+            return Math.max(min, Math.min(max, newVal));
+        }
+
+        function simulateData() {
+            const now = new Date();
+            serverTimeDisplay.textContent = now.toLocaleTimeString('id-ID');
+
+            ROOM_DATA.forEach(room => {
+                room.temp = fluctuate(room.temp, 18, 30, 0.3);
+                room.humidity = Math.round(fluctuate(room.humidity, 30, 80, 2));
+
+                // Emergency trigger logic
+                if (!room.emergency && Math.random() < 0.01) {
+                    room.emergency = true;
+                    addLogEntry(room.id, 'Tombol Darurat Ditekan');
+                } 
+                else if (room.emergency && Math.random() < 0.05) {
+                    room.emergency = false;
+                    addLogEntry(room.id, 'Status Direset Normal');
+                }
+
+                room.history.push({
+                    time: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+                    temp: room.temp
+                });
+                if (room.history.length > 20) room.history.shift();
+            });
+
+            const currentRoom = ROOM_DATA.find(r => r.id === currentRoomId);
+            updateDashboard(currentRoom);
+            updateChartData(currentRoom.history);
+            renderRoomList();
+        }
+
+        // --- INIT ---
+
+        const sidebar = document.getElementById('sidebar');
+        const backdrop = document.getElementById('sidebar-backdrop');
+        const mainContent = document.getElementById('main-content');
+        
+        window.toggleSidebar = function() {
+            sidebar.classList.toggle('-translate-x-full');
+            if (sidebar.classList.contains('-translate-x-full')) {
+                backdrop.classList.remove('opacity-100', 'pointer-events-auto');
+                backdrop.classList.add('opacity-0', 'pointer-events-none');
+                mainContent.classList.remove('lg:ml-64'); 
+                if(window.innerWidth >= 1024) mainContent.classList.add('lg:ml-64'); 
+            } else {
+                backdrop.classList.remove('opacity-0', 'pointer-events-none');
+                backdrop.classList.add('opacity-100', 'pointer-events-auto');
+            }
+        };
+
+        document.getElementById('menu-button').addEventListener('click', toggleSidebar);
+        backdrop.addEventListener('click', toggleSidebar);
+
+        function init() {
+            const baseTime = new Date();
+            ROOM_DATA.forEach(room => {
+                for (let i = 20; i > 0; i--) {
+                    const t = new Date(baseTime.getTime() - i * 60000);
+                    room.history.push({
+                        time: t.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+                        temp: fluctuate(room.temp, 20, 28, 1)
+                    });
+                }
+            });
+
+            renderRoomList();
+            initChart(ROOM_DATA[0].history);
+            selectRoom('R-101');
+            
+            // Add some initial logs to demonstrate scrolling
+            addLogEntry('R-103', 'Tombol Darurat Ditekan');
+            setTimeout(() => addLogEntry('R-102', 'Tombol Darurat Ditekan'), 1000);
+            setTimeout(() => addLogEntry('R-102', 'Status Direset Normal'), 2000);
+
+            setInterval(simulateData, 2000);
+        }
+
+        window.onload = init;
+
+    </script>
+</body>
+</html>
